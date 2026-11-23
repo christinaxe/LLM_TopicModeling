@@ -1,6 +1,6 @@
 # Dependencies for the Streamlit dashboard only (app/app.py).
 # The full modeling pipeline's dependencies live in the repo-root requirements.txt;
 # the deployed dashboard only reads precomputed outputs and doesn't need them.
-streamlit>=1.35
+streamlit==1.58.0
 pandas==3.0.3
 plotly==6.8.0

@@ -36,17 +36,17 @@ st.markdown("""
 }
 .stTabs [data-baseweb="tab-list"] {
     background-color: #F0F2F5;
-    padding: 8px;
-    border-radius: 10px;
-    gap: 6px;
+    padding: 8px !important;
+    border-radius: 10px !important;
+    gap: 6px !important;
 }
 .stTabs [data-baseweb="tab"] {
-    height: 52px;
-    padding: 0 26px;
-    border-radius: 8px;
+    height: 52px !important;
+    padding: 0 26px !important;
+    border-radius: 8px !important;
     color: #5A6572;
-    font-weight: 700;
-    font-size: 18px;
+    font-weight: 700 !important;
+    font-size: 18px !important;
     transition: background-color 0.15s ease, color 0.15s ease;
 }
 .stTabs [data-baseweb="tab"]:hover {
@@ -64,16 +64,16 @@ st.markdown("""
 }
 .stTabs .stTabs [data-baseweb="tab-list"] {
     background-color: #E8ECF0;
-    padding: 6px;
-    border-radius: 10px;
-    gap: 4px;
+    padding: 6px !important;
+    border-radius: 10px !important;
+    gap: 4px !important;
 }
 .stTabs .stTabs [data-baseweb="tab"] {
-    height: 40px;
-    padding: 0 18px;
-    border-radius: 8px;
-    font-size: 15px;
-    font-weight: 700;
+    height: 40px !important;
+    padding: 0 18px !important;
+    border-radius: 8px !important;
+    font-size: 15px !important;
+    font-weight: 700 !important;
     background-color: transparent;
 }
 .stTabs .stTabs [data-baseweb="tab"]:hover {
