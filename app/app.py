@@ -121,6 +121,13 @@ div[class*="st-key-methodology_"] [data-testid="stExpanderDetails"] li {
 
 st.title("Topic Modelling for Reputational Event Categorisation")
 st.caption("Dynamic topic modeling of reputational risk in SEC 10-K filings, S&P 500 companies, 2010 to 2025")
+st.markdown(
+    "> Reputational risk is \"the risk associated with unfavorable perception by clients, "
+    "counterparties, shareholders, investors, debt holders, market analysts, other key parties, "
+    "or regulators that may have an adverse impact on a bank's capacity to maintain current or "
+    "forge new business relationships and continue to access funding sources.\"\n"
+    "> — Hanay et al. (2024)"
+)
 st.write(
     "This dashboard applies Dynamic Topic Modeling (BERTopic) to the Item 1A Risk Factors "
     "sections of SEC 10-K annual reports to identify and track emerging reputational risk "
@@ -223,6 +230,9 @@ corpus_df["topic_label"] = corpus_df["bertopic_id"].map(id_to_label).fillna("Noi
 n_model_topics = len(eval_df)
 keyword_categories = load_keyword_categories()
 n_categories = len(keyword_categories)
+n_unassigned = int((corpus_df["bertopic_id"] == -1).sum())
+n_assigned = len(corpus_df) - n_unassigned
+share_unassigned = n_unassigned / len(corpus_df)
 
 # ── Helper for "select all / clear all" buttons ─────────────────────────────
 def _set_all(keys, value):
@@ -508,12 +518,16 @@ with section_keywords:
 def render_model_overview(suffix: str):
     st.subheader("Model Results")
     st.caption(
-        f"This section presents the results of the BERTopic model: an unsupervised, "
-        f"data-driven method that discovered {n_model_topics} distinct topics from the "
-        "keyword-filtered chunks, without using the dictionary's category labels. Unlike the "
+        f"This section presents the results of the BERTopic model (Grootendorst, 2022): an "
+        f"unsupervised, data-driven method that discovered {n_model_topics} distinct topics from "
+        "the keyword-filtered chunks, without using the dictionary's category labels. Unlike the "
         "predefined categories in Keyword Dictionary, these topics and their labels emerged "
         "purely from patterns in the language itself."
     )
+
+    m1, m2 = st.columns(2)
+    m1.metric("Chunks assigned to a topic", f"{n_assigned:,}")
+    m2.metric("Chunks left unassigned", f"{share_unassigned:.1%}")
 
     with methodology_section(f"model_{suffix}", "Methodology: Model architecture and hyperparameter tuning"):
         st.markdown(
@@ -526,7 +540,10 @@ def render_model_overview(suffix: str):
             "first while preserving their neighbourhood structure.\n"
             "- **Clustering (HDBSCAN).** The number of topics does not need to be fixed in "
             "advance, and chunks that fit no topic are left unassigned instead of being forced "
-            "into one.\n"
+            f"into one. This is why {share_unassigned:.0%} of the chunks carry no topic: they are "
+            "either too unusual or too generic to form a group. It keeps the topics sharper, but "
+            "it also means roughly a third of the filtered text is not represented in the "
+            "results below.\n"
             "- **Topic representation (c-TF-IDF).** Identifies the words most characteristic of "
             "each cluster. English stop words are removed only at this stage, so they do not "
             "appear as topic keywords.\n"
@@ -729,7 +746,11 @@ with section_eval:
     st.subheader("Model Evaluation")
 
     eval_set_df = load_eval_set().copy()
-    n_eval_chunks = eval_set_df["chunk_id"].nunique() if "chunk_id" in eval_set_df.columns else len(eval_set_df)
+    # chunk_id is only unique within a filing, so a chunk is identified by company + year + id.
+    chunk_key = [c for c in ("cik", "year", "chunk_id") if c in eval_set_df.columns]
+    n_eval_chunks = len(eval_set_df.drop_duplicates(chunk_key)) if chunk_key else len(eval_set_df)
+    n_label_pairs = len(eval_set_df)
+    n_eval_unassigned = int((eval_set_df["predicted_topic_id"] == -1).sum())
 
     st.caption(
         "This section evaluates how well the BERTopic model's results align with "
@@ -743,16 +764,20 @@ with section_eval:
             f"- **Gold standard.** {n_eval_chunks} chunks were drawn at random, stratified by "
             "primary keyword category and by chunk length (three length bands), so that every "
             "category and both short and long chunks are represented. Each chunk was labeled "
-            f"manually with one or more of the {n_categories} dictionary categories; chunks with "
-            "several labels contribute one evaluation row per label.\n"
+            f"manually with one or more of the {n_categories} dictionary categories, which gives "
+            f"{n_label_pairs} chunk-label pairs in total.\n"
             f"- **Why BERTScore.** The model's {n_model_topics} topics and the {n_categories} "
             "dictionary categories are independent taxonomies without a one-to-one mapping, so "
-            "accuracy-style label matching is not possible. BERTScore compares meaning instead: "
-            "it measures the semantic similarity between a topic's top keywords and the keyword "
-            "list of the manually assigned category.\n"
+            "accuracy-style label matching is not possible. BERTScore (Zhang et al., 2020) "
+            "compares meaning instead: it measures the semantic similarity between a topic's top "
+            "keywords and the keyword list of the manually assigned category.\n"
             "- **Interpretation.** A high F1 means the vocabulary the model learned for a topic "
             "closely matches the vocabulary of the category humans assigned to the same text. "
-            "Topics without any manually labeled chunk receive no score."
+            "Topics without any manually labeled chunk receive no score.\n"
+            f"- **Coverage limit.** {n_eval_unassigned} of the {n_label_pairs} pairs fall into "
+            "the unassigned group, because the model placed those chunks in no topic at all. "
+            "They cannot be scored against a topic and are therefore missing from the per-topic "
+            "results below."
         )
 
     n_topics = len(eval_df)
@@ -761,7 +786,7 @@ with section_eval:
     k1.metric("Topics evaluated", n_topics)
     k2.metric("With manual-label coverage", f"{n_covered}/{n_topics}")
     k3.metric("Mean BERTScore F1", f"{eval_df['bertscore_f1'].mean():.3f}")
-    k4.metric("Total evaluated chunks", int(eval_df["n_eval_chunks"].sum()))
+    k4.metric("Hand-labeled chunks", f"{n_eval_chunks} ({n_label_pairs} labels)")
 
     st.divider()
 
@@ -814,3 +839,30 @@ with section_eval:
             fig_cross.update_layout(height=max(550, len(cross) * 45))
             fig_cross.update_yaxes(tickmode="linear")
             st.plotly_chart(fig_cross, use_container_width=True)
+
+# ══════════════════════════════════════════════════════════════════════════
+# REFERENCES (below the tabs, visible from every section)
+# ══════════════════════════════════════════════════════════════════════════
+with methodology_section("references", "References"):
+    st.markdown(
+        "- Grootendorst, M. (2022). BERTopic: Neural topic modeling with a class-based TF-IDF "
+        "procedure. *arXiv:2203.05794.* https://arxiv.org/abs/2203.05794\n"
+        "- Hanay, U., İnce, H., & Işık, G. (2024). Identifying Key Factors of Reputational Risk "
+        "in Finance Sector Using a Linguistic Fuzzy Modeling Approach. *Systems, 12*(10), 440. "
+        "https://doi.org/10.3390/systems12100440\n"
+        "- Perera, S., Jin, X., Maurushat, A., & Opoku, D.-G. J. (2022). Factors Affecting "
+        "Reputational Damage to Organisations Due to Cyberattacks. *Informatics, 9*(1), 28. "
+        "https://doi.org/10.3390/informatics9010028\n"
+        "- Rajagopal, V., Shanmugam, P. V., & Nandre, R. (2022). Quantifying reputation risk "
+        "using a fuzzy cognitive map: A case of a pharmaceutical supply chain. *Journal of "
+        "Advances in Management Research, 19*(1), 78–105. "
+        "https://doi.org/10.1108/JAMR-08-2020-0203\n"
+        "- Tonello, M. (2007). *Reputation Risk: A Corporate Governance Perspective* "
+        "(Research Report R-1412-07-WG). The Conference Board.\n"
+        "- Zhang, T., Kishore, V., Wu, F., Weinberger, K. Q., & Artzi, Y. (2020). BERTScore: "
+        "Evaluating Text Generation with BERT. *arXiv:1904.09675.* "
+        "https://arxiv.org/abs/1904.09675\n"
+        "- Zhu, X., Wang, Y., & Li, J. (2022). What drives reputational risk? Evidence from "
+        "textual risk disclosures in financial statements. *Humanities and Social Sciences "
+        "Communications, 9*(1). https://doi.org/10.1057/s41599-022-01341-y"
+    )
