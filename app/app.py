@@ -1,5 +1,6 @@
 import ast
 import json
+from contextlib import contextmanager
 from pathlib import Path
 
 import pandas as pd
@@ -17,6 +18,9 @@ BARCHARTS_PATH    = BASE_DIR / "outputs" / "visualizations" / "topic_barcharts.h
 SELECTED_COMPANIES_PATH = BASE_DIR / "data" / "step1_selected_companies.csv"
 KEYWORD_CATEGORIES_PATH = BASE_DIR / "keyword_categories.json"
 EVAL_SET_PATH = BASE_DIR / "outputs" / "step4_evaluation_set.csv"
+GRID_SEARCH_PATH = BASE_DIR / "outputs" / "step3_grid_search_results.csv"
+FILING_INDEX_PATH = BASE_DIR / "data" / "step1_filing_index.csv"
+PIPELINE_IMAGE_PATH = BASE_DIR / "app" / "assets" / "pipeline.png"
 
 # Muted, professional palette for multi-line charts (many series)
 MUTED_PALETTE = px.colors.qualitative.Prism
@@ -27,6 +31,9 @@ st.set_page_config(page_title="Reputational Event Categorisation", layout="wide"
 # ── Custom styling: tabs, KPI cards, dividers ───────────────────────────────────
 st.markdown("""
 <style>
+[data-testid="stMainBlockContainer"] {
+    max-width: min(90%, 1400px);
+}
 .stTabs [data-baseweb="tab-list"] {
     background-color: #F0F2F5;
     padding: 8px;
@@ -99,6 +106,16 @@ st.markdown("""
 hr {
     border-color: #E1E6EB !important;
 }
+div[class*="st-key-methodology_"] [data-testid="stExpander"] summary p {
+    font-size: 14px;
+    font-weight: 600;
+    color: #3A4652;
+}
+div[class*="st-key-methodology_"] [data-testid="stExpanderDetails"] p,
+div[class*="st-key-methodology_"] [data-testid="stExpanderDetails"] li {
+    font-size: 14px;
+    line-height: 1.55;
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -107,16 +124,20 @@ st.caption("Dynamic topic modeling of reputational risk in SEC 10-K filings, S&P
 st.write(
     "This dashboard applies Dynamic Topic Modeling (BERTopic) to the Item 1A Risk Factors "
     "sections of SEC 10-K annual reports to identify and track emerging reputational risk "
-    "categories over time. It combines two complementary views of the same corpus: a "
-    "predefined, literature-derived keyword dictionary, and topics discovered automatically "
-    "by the BERTopic model. Model quality is assessed against a manually labeled gold standard."
+    "categories over time. It combines two views of the same corpus: a predefined, "
+    "literature-derived keyword dictionary that also determines which chunks the BERTopic "
+    "model trains on, and topics the model discovers automatically within that filtered "
+    "corpus. Model quality is assessed against a manually labeled gold standard."
 )
-st.markdown(
-    "- **Data**: overview of the underlying corpus\n"
-    "- **Keyword Dictionary**: chunks explored through predefined risk categories and keywords\n"
-    "- **Model Results**: topics discovered automatically by the BERTopic model\n"
-    "- **Evaluation**: how well the model's topics align with manual labels"
-)
+
+if PIPELINE_IMAGE_PATH.exists():
+    st.image(str(PIPELINE_IMAGE_PATH), use_container_width=True)
+else:
+    with st.container(border=True):
+        st.markdown(
+            "<p style='text-align:center;color:#8A94A0;margin:48px 0;'>Pipeline diagram</p>",
+            unsafe_allow_html=True,
+        )
 
 # ── Data loaders ───────────────────────────────────────────────────────────────
 @st.cache_data
@@ -179,6 +200,16 @@ def load_eval_set() -> pd.DataFrame:
     return pd.read_csv(EVAL_SET_PATH)
 
 
+@st.cache_data
+def load_grid_search() -> pd.DataFrame:
+    return pd.read_csv(GRID_SEARCH_PATH)
+
+
+@st.cache_data
+def load_filing_index() -> pd.DataFrame:
+    return pd.read_csv(FILING_INDEX_PATH)
+
+
 # ── Load data ──────────────────────────────────────────────────────────────────
 with st.spinner("Loading corpus..."):
     corpus_df = load_corpus()
@@ -197,6 +228,27 @@ n_categories = len(keyword_categories)
 def _set_all(keys, value):
     for k in keys:
         st.session_state[k] = value
+
+
+# The keyed container lets the CSS above target only these expanders.
+@contextmanager
+def methodology_section(key: str, title: str):
+    with st.container(key=f"methodology_{key}"):
+        with st.expander(title):
+            yield
+
+
+year_min, year_max = int(corpus_df["year"].min()), int(corpus_df["year"].max())
+st.markdown(
+    "The dashboard is organised in four sections:\n\n"
+    f"- **① Data:** the {corpus_df['ticker'].nunique()} companies, sectors and filing years "
+    "behind the corpus, and how the risk sections were collected\n"
+    f"- **② Keyword Dictionary:** {n_categories} literature-based risk categories, how often "
+    "they appear, and how they filter the text passed to the model\n"
+    f"- **③ Model Results:** the topics BERTopic discovered, how they change from {year_min} "
+    f"to {year_max}, and how they relate to each other\n"
+    "- **④ Evaluation:** how well the discovered topics match a manually labeled sample"
+)
 
 st.divider()
 
@@ -223,6 +275,34 @@ with section_data:
     k2.metric("Companies", corpus_df["ticker"].nunique())
     k3.metric("Sectors", corpus_df["sector"].nunique())
     k4.metric("Year range", f"{int(corpus_df['year'].min())}–{int(corpus_df['year'].max())}")
+
+    with methodology_section("data", "Methodology: Data collection and preprocessing"):
+        st.markdown(
+            "- **Source.** Item 1A (Risk Factors) of annual 10-K filings, retrieved from SEC "
+            "EDGAR. This is the section in which companies must disclose their material risks, "
+            "which makes it a consistent and comparable text source across companies and years.\n"
+            "- **Complete filing history.** EDGAR's standard company feed lists only the ~1,000 "
+            "most recent filings. For active filers such as banks this does not reach back to "
+            "2010 and would silently drop a decade of reports, so the pipeline pages through "
+            "EDGAR's archived filing index for every company.\n"
+            "- **Section extraction.** 10-K filings have no fixed layout, and \"Item 1A\" also "
+            "appears in the table of contents and in cross-references elsewhere in the document. "
+            "The extractor collects every candidate section, keeps the longest one bounded by the "
+            "next section header, and rejects anything under 1,000 characters, since the actual "
+            "risk section is far longer than any table-of-contents line or reference.\n"
+            "- **Chunking.** An Item 1A section typically covers 20 to 40 distinct risks, and "
+            "embedding it as a single vector would blur them together. Sections are therefore "
+            "split into paragraph-sized chunks of roughly one risk each. Fragments under 20 words "
+            "(headers, stray lines) are dropped, and paragraphs over 400 words are split at "
+            "sentence boundaries. A sensitivity analysis showed that the 400-word cap affects "
+            "only 7.6% of paragraphs (median length: 85 words)."
+        )
+        filing_counts = load_filing_index()["status"].value_counts()
+        success_rate = filing_counts.get("success", 0) / filing_counts.sum()
+        st.caption(
+            f"Item 1A successfully extracted from {filing_counts.get('success', 0):,} of "
+            f"{filing_counts.sum():,} filings ({success_rate:.1%})."
+        )
 
     st.divider()
 
@@ -264,6 +344,23 @@ with section_data:
             "of 10-K filings processed. Source: `selected_companies.csv`."
         )
         companies_df = load_selected_companies()
+
+        with methodology_section("companies", "Methodology: Company selection"):
+            n_sectors = companies_df["sector"].nunique()
+            st.markdown(
+                "- **Current S&P 500 constituents.** Large, publicly listed US companies with "
+                "extensive and regularly filed disclosures.\n"
+                "- **10-K filed in every year from 2010 to 2025.** Topic trends are only "
+                "meaningful if the same companies are observed every year; otherwise a trend "
+                "could simply reflect companies entering or leaving the sample. 2026 is excluded "
+                "because its filings are still incomplete.\n"
+                f"- **Sector-balanced random sample ({len(companies_df) // n_sectors} per sector, "
+                "fixed random seed).** Risk language differs strongly between industries, so "
+                "balancing the sample prevents a single sector from dominating the topics the "
+                "model discovers.\n"
+                f"- **Result.** {len(companies_df)} companies across {n_sectors} sectors."
+            )
+
         st.dataframe(
             companies_df[["ticker", "company", "sector", "first_year", "last_year", "n_10k"]]
             .sort_values("company")
@@ -280,11 +377,36 @@ with section_keywords:
     st.caption(
         f"This tab explores the corpus through a predefined keyword dictionary: {n_categories} "
         "reputational risk categories, each defined by keywords and phrases derived from the "
-        "academic literature (Hanay et al. 2024; Eckert 2017; Perera et al. 2022, among "
-        "others). A chunk is matched to a category whenever it contains one or more of that "
-        "category's keywords. This is a rule-based, literature-grounded taxonomy, distinct "
-        "from the topics discovered automatically by the BERTopic model in Model Results."
+        "academic literature (Tonello 2007; Zhu et al. 2022; Rajagopal et al. 2022; Perera "
+        "et al. 2022; Hanay et al. 2024). A chunk is matched to a category whenever it "
+        "contains one or more of that category's keywords. This is a rule-based, "
+        "literature-grounded taxonomy, distinct from the topics discovered automatically by "
+        "the BERTopic model in Model Results."
     )
+
+    total_keywords = sum(len(v) for v in keyword_categories.values())
+    with methodology_section("dictionary", "Methodology: Dictionary construction"):
+        st.markdown(
+            "- **Literature sources.** Keywords were extracted manually from five academic "
+            "papers that classify corporate and reputational risk from different angles: "
+            "Tonello (2007, 19 categories), Zhu et al. (2022, 13), Rajagopal et al. (2022, 12), "
+            "Perera et al. (2022, 5) and Hanay et al. (2024, 3). Combining them grounds the "
+            "taxonomy in prior research and covers more risk types than any single framework.\n"
+            f"- **Consolidation.** The 52 source categories overlap heavily and were merged "
+            f"into {n_categories} distinct categories. Generic words such as \"risk\" or "
+            "\"failure\" were removed because they would match almost any paragraph, duplicates "
+            "were removed, and company-specific case studies were folded into their parent "
+            "category.\n"
+            "- **LLM-assisted enrichment.** Academic terminology often differs from how companies "
+            "phrase risks in their filings. A large language model was therefore used to extend "
+            "each category with multi-word phrases found in real 10-K risk disclosures (e.g. "
+            "FCPA, going concern, material weakness), specific enough to identify the risk type "
+            "while covering wording differences across companies and years.\n"
+            "- **Role in the pipeline.** Only chunks matching at least one category are passed "
+            "to the topic model. This focuses the model on reputation-relevant disclosures "
+            "rather than the full range of risk factors.\n"
+            f"- **Result.** {n_categories} categories with {total_keywords} keywords in total."
+        )
 
     exploded = corpus_df.explode("matched_categories")
     exploded = exploded[exploded["matched_categories"].notna() & (exploded["matched_categories"] != "")]
@@ -381,20 +503,74 @@ with section_keywords:
 # ══════════════════════════════════════════════════════════════════════════
 # ③ MODEL RESULTS
 # ══════════════════════════════════════════════════════════════════════════
-with section_model:
+# Streamlit can't place content between a tab bar and its panels, so this shared header is
+# rendered inside every sub-tab; `suffix` keeps widget keys unique.
+def render_model_overview(suffix: str):
     st.subheader("Model Results")
     st.caption(
         f"This section presents the results of the BERTopic model: an unsupervised, "
-        f"data-driven method that discovered {n_model_topics} distinct topics directly from the "
-        "corpus text, without using the keyword dictionary. Unlike the predefined categories in "
-        "Keyword Dictionary, these topics and their labels emerged purely from patterns in "
-        "the language itself."
+        f"data-driven method that discovered {n_model_topics} distinct topics from the "
+        "keyword-filtered chunks, without using the dictionary's category labels. Unlike the "
+        "predefined categories in Keyword Dictionary, these topics and their labels emerged "
+        "purely from patterns in the language itself."
     )
 
+    with methodology_section(f"model_{suffix}", "Methodology: Model architecture and hyperparameter tuning"):
+        st.markdown(
+            "- **Embeddings (all-mpnet-base-v2).** A sentence-transformer model represents each "
+            "chunk by its meaning rather than its exact words, so similar risks phrased "
+            "differently by different companies still end up close together. For this reason "
+            "chunks are not lowercased or stop-word-filtered beforehand.\n"
+            "- **Dimensionality reduction (UMAP, 5 dimensions, cosine distance).** Density-based "
+            "clustering performs poorly on high-dimensional embeddings, so they are compressed "
+            "first while preserving their neighbourhood structure.\n"
+            "- **Clustering (HDBSCAN).** The number of topics does not need to be fixed in "
+            "advance, and chunks that fit no topic are left unassigned instead of being forced "
+            "into one.\n"
+            "- **Topic representation (c-TF-IDF).** Identifies the words most characteristic of "
+            "each cluster. English stop words are removed only at this stage, so they do not "
+            "appear as topic keywords.\n"
+            "- **Hyperparameter tuning.** 36 combinations of n_neighbors (25/30/35), "
+            "min_cluster_size (40/50/60/70) and min_samples (5/10/default) were compared by NPMI "
+            "coherence, which measures whether a topic's top words actually co-occur in the 10-K "
+            "text and is a common proxy for how interpretable topics are. Only configurations "
+            "with at most 50% unassigned chunks and between 10 and 80 topics were eligible, "
+            "ruling out results that are too fragmented, too coarse, or leave too much text "
+            "unexplained.\n"
+            "- **Reproducibility.** Embeddings are cached and UMAP uses a fixed random seed."
+        )
+        grid_df = load_grid_search()
+        grid_df["min_samples_label"] = grid_df["min_samples"].fillna("default").astype(str)
+        fig_grid = px.scatter(
+            grid_df, x="min_cluster_size", y="coherence", color="min_samples_label",
+            facet_col="n_neighbors", size="topics",
+            labels={
+                "min_cluster_size": "Min cluster size",
+                "coherence": "NPMI coherence",
+                "min_samples_label": "min_samples",
+                "topics": "Topics",
+                "n_neighbors": "n_neighbors",
+            },
+            color_discrete_sequence=MUTED_PALETTE,
+        )
+        st.plotly_chart(fig_grid, use_container_width=True, key=f"grid_search_{suffix}")
+        best = grid_df.loc[grid_df["coherence"].idxmax()]
+        st.caption(
+            "Each point is one configuration; point size shows the number of topics. "
+            f"Selected configuration: n_neighbors={int(best.n_neighbors)}, "
+            f"min_cluster_size={int(best.min_cluster_size)}, min_samples={best.min_samples_label}, "
+            f"resulting in {int(best.topics)} topics (coherence {best.coherence:.3f})."
+        )
+
+    st.divider()
+
+
+with section_model:
     sub_trends, sub_explorer, sub_map = st.tabs(["3.1. Trends", "3.2. Explorer", "3.3. Map"])
 
     # -- Trends --------------------------------------------------------------
     with sub_trends:
+        render_model_overview("trends")
         st.subheader("Trends")
         st.caption(
             "Shows how the frequency of each BERTopic-discovered topic changes over time, "
@@ -440,6 +616,7 @@ with section_model:
 
     # -- Explorer --------------------------------------------------------------
     with sub_explorer:
+        render_model_overview("explorer")
         st.subheader("Explorer")
         st.caption(
             "Browse the topics discovered by the model: their top-word bar charts and "
@@ -513,6 +690,7 @@ with section_model:
 
     # -- Map --------------------------------------------------------------
     with sub_map:
+        render_model_overview("map")
         st.subheader("Map")
         with st.container(border=True):
             st.markdown("#### Intertopic distance map")
@@ -559,6 +737,23 @@ with section_eval:
         f"labeled gold standard of {n_eval_chunks} text chunks, each manually labeled with "
         f"one of the {n_categories} keyword-dictionary categories."
     )
+
+    with methodology_section("evaluation", "Methodology: Evaluation design"):
+        st.markdown(
+            f"- **Gold standard.** {n_eval_chunks} chunks were drawn at random, stratified by "
+            "primary keyword category and by chunk length (three length bands), so that every "
+            "category and both short and long chunks are represented. Each chunk was labeled "
+            f"manually with one or more of the {n_categories} dictionary categories; chunks with "
+            "several labels contribute one evaluation row per label.\n"
+            f"- **Why BERTScore.** The model's {n_model_topics} topics and the {n_categories} "
+            "dictionary categories are independent taxonomies without a one-to-one mapping, so "
+            "accuracy-style label matching is not possible. BERTScore compares meaning instead: "
+            "it measures the semantic similarity between a topic's top keywords and the keyword "
+            "list of the manually assigned category.\n"
+            "- **Interpretation.** A high F1 means the vocabulary the model learned for a topic "
+            "closely matches the vocabulary of the category humans assigned to the same text. "
+            "Topics without any manually labeled chunk receive no score."
+        )
 
     n_topics = len(eval_df)
     n_covered = int(eval_df["bertscore_f1"].notna().sum())
