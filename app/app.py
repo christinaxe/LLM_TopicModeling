@@ -29,32 +29,59 @@ st.markdown("""
 <style>
 .stTabs [data-baseweb="tab-list"] {
     background-color: #F0F2F5;
+    padding: 8px;
+    border-radius: 10px;
+    gap: 6px;
+}
+.stTabs [data-baseweb="tab"] {
+    height: 52px;
+    padding: 0 26px;
+    border-radius: 8px;
+    color: #5A6572;
+    font-weight: 700;
+    font-size: 18px;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+.stTabs [data-baseweb="tab"]:hover {
+    background-color: rgba(74, 144, 217, 0.12);
+    color: #3A7BC0;
+}
+.stTabs [aria-selected="true"] {
+    background-color: #4A90D9 !important;
+    color: #FFFFFF !important;
+    box-shadow: 0 2px 6px rgba(74, 144, 217, 0.35);
+}
+.stTabs [aria-selected="true"]:hover {
+    background-color: #4A90D9 !important;
+    color: #FFFFFF !important;
+}
+.stTabs .stTabs [data-baseweb="tab-list"] {
+    background-color: #E8ECF0;
     padding: 6px;
     border-radius: 10px;
     gap: 4px;
 }
-.stTabs [data-baseweb="tab"] {
-    height: 44px;
-    padding: 0 20px;
-    border-radius: 8px;
-    color: #5A6572;
-    font-weight: 600;
-    font-size: 15px;
-}
-.stTabs [aria-selected="true"] {
-    background-color: #FFFFFF !important;
-    color: #4A90D9 !important;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
-}
-.stTabs .stTabs [data-baseweb="tab-list"] {
-    background-color: #E8ECF0;
-    padding: 4px;
-}
 .stTabs .stTabs [data-baseweb="tab"] {
-    height: 36px;
-    padding: 0 14px;
-    font-size: 13px;
-    font-weight: 500;
+    height: 40px;
+    padding: 0 18px;
+    border-radius: 8px;
+    font-size: 15px;
+    font-weight: 700;
+    background-color: transparent;
+}
+.stTabs .stTabs [data-baseweb="tab"]:hover {
+    background-color: rgba(74, 144, 217, 0.12);
+    color: #3A7BC0;
+}
+.stTabs .stTabs [aria-selected="true"] {
+    background-color: #4A90D9 !important;
+    color: #FFFFFF !important;
+    font-weight: 700;
+    box-shadow: 0 2px 5px rgba(74, 144, 217, 0.3);
+}
+.stTabs .stTabs [aria-selected="true"]:hover {
+    background-color: #4A90D9 !important;
+    color: #FFFFFF !important;
 }
 [data-testid="stMetric"] {
     background-color: #F5F7FA;
@@ -364,7 +391,7 @@ with section_model:
         "the language itself."
     )
 
-    sub_trends, sub_explorer, sub_map = st.tabs(["Trends", "Explorer", "Map"])
+    sub_trends, sub_explorer, sub_map = st.tabs(["3.1. Trends", "3.2. Explorer", "3.3. Map"])
 
     # -- Trends --------------------------------------------------------------
     with sub_trends:
