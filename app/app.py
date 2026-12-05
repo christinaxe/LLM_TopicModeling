@@ -278,8 +278,7 @@ def render_pipeline():
     )
 
 
-with st.container(border=True):
-    st.markdown("#### How the pipeline works")
+with st.expander("How the pipeline works: 7 steps from SEC filings to topics", expanded=False):
     st.caption("Scroll sideways to see all steps. Arrows show how much data passes to the next step.")
     render_pipeline()
 
