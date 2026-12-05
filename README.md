@@ -2,19 +2,15 @@
 
 **Tracking how 109 S&P 500 companies describe reputational risk across 16 years of annual reports, using dynamic topic modelling with BERTopic.**
 
-*Project: Topic Modelling for Reputational Event Categorisation · NLP Lab, Berlin School of Economics and Law (HWR Berlin)*
-
-University group project (5 people) · my focus: Streamlit dashboard and evaluation → [details](#my-contribution)
+University group project (5 people) · NLP Lab, HWR Berlin (*Topic Modelling for Reputational Event Categorisation*) · my focus: Streamlit dashboard and evaluation → [details](#my-contribution)
 
 [![Live dashboard](https://img.shields.io/badge/Live_dashboard-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://llm-topic-modeling.streamlit.app)
 ![BERTopic](https://img.shields.io/badge/BERTopic-0.17-1F3A5F)
 ![Data](https://img.shields.io/badge/Data-SEC_EDGAR-2E6F7E)
 
-**Tech stack:** Python · pandas · sentence-transformers · UMAP · HDBSCAN · BERTopic · bert-score · Streamlit · Plotly
-
 [![Dashboard: topics over time](docs/images/dashboard_trends.png)](https://llm-topic-modeling.streamlit.app)
 
-### ▶ [Explore the interactive dashboard →](https://llm-topic-modeling.streamlit.app)
+*Topics over time in the [live dashboard](https://llm-topic-modeling.streamlit.app): absolute chunk counts per topic and year. The total number of chunks per year grows from 567 (2010) to 1,388 (2025).*
 
 ---
 
@@ -30,6 +26,7 @@ University group project (5 people) · my focus: Streamlit dashboard and evaluat
 | **Model** | BERTopic + dynamic topic modelling, tuned over 36 configurations → **29 topics** (29.4% of chunks unassigned) |
 | **Evaluation** | 150 hand-labelled chunks · mean BERTScore F1 **0.792** |
 | **Interface** | Streamlit dashboard with four tabs, deployed on Streamlit Community Cloud |
+| **Tech stack** | Python · pandas · sentence-transformers · UMAP · HDBSCAN · BERTopic · bert-score · Streamlit · Plotly |
 
 ## The problem
 
@@ -41,32 +38,39 @@ US-listed companies must describe their material risks in **Item 1A ("Risk Facto
 
 ## Pipeline
 
-The project runs in seven steps. Arrows show how much data passes to the next step; the keyword dictionary is used twice, to filter the text and as the label set for the hand-labelled gold standard.
+The project runs in seven steps: data preparation (top row) and modelling and output (bottom row). Arrows show how much data passes to the next step. The keyword dictionary is built in parallel; it filters the text in step 4 and provides the label set for the hand-labelled gold standard in step 6.
 
 ```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 280}}}%%
-flowchart LR
-    S1["<b>1 · Company selection</b><div style='text-align:left'>• S#amp;P 500: 503 companies<br/>• Filter: a 10-K filed every year 2010–2025 → 396 eligible<br/>• Random sample: 10 companies per GICS sector (fixed seed)<br/><i>step1_explore_companies.ipynb</i></div>"]
-    S2["<b>2 · Keyword dictionary</b><div style='text-align:left'>• Risk categories and keywords from 5 papers on reputational risk<br/>• Merged into 14 categories, generic terms removed<br/>• Extended with 10-K phrasing (LLM-assisted) → 358 phrases<br/><i>keyword_categories.json</i></div>"]
-    S3["<b>3 · Item 1A extraction</b><div style='text-align:left'>• SEC EDGAR API: filing index + full 10-K HTML<br/>• Locate “Risk Factors”: longest candidate up to the next item, ≥ 1,000 characters<br/>• 1,661 of 1,760 filings extracted (94%)<br/><i>src/step1_edgar.py</i></div>"]
-    S4["<b>4 · Preprocessing</b><div style='text-align:left'>• Structural cleaning only: page numbers, headers, broken lines<br/>• Chunking: 1 paragraph ≈ 1 risk factor; &lt; 20 words dropped, &gt; 400 split → 76,581 chunks<br/>• Keyword filter: keep chunks with ≥ 1 dictionary phrase (19.5%)<br/><i>src/step2_preprocess.py<br/>src/step2_keyword_filter.py</i></div>"]
-    S5["<b>5 · Dynamic topic modelling</b><div style='text-align:left'>• Embed: all-mpnet-base-v2<br/>• Reduce: UMAP (5 dimensions)<br/>• Cluster: HDBSCAN (number of topics not fixed)<br/>• Tune: 36 configurations, NPMI coherence<br/>• Label: c-TF-IDF keywords<br/>• Track: topic frequency per year<br/><i>src/step3_model.py</i></div>"]
-    S6["<b>6 · Evaluation</b><div style='text-align:left'>• 150 random chunks (1%) labelled by hand → 176 label rows<br/>• Predicted topic per chunk<br/>• BERTScore F1: topic keywords vs. category keywords<br/>• Mean F1: 0.792<br/><i>src/step4_evaluate.py</i></div>"]
-    S7["<b>7 · Streamlit dashboard</b><div style='text-align:left'>• ① Data<br/>• ② Keyword Dictionary<br/>• ③ Model Results: Trends · Explorer · Map<br/>• ④ Evaluation<br/><i>app/app.py</i></div>"]
-    S1 -->|"110 companies<br/>× 16 years"| S3
-    S3 -->|"1,661<br/>risk sections"| S4
-    S4 -->|"14,923<br/>chunks"| S5
-    S5 -->|"29 topics<br/>29.4% unassigned"| S6
-    S6 -->|"results"| S7
-    S2 -->|"filter"| S4
-    S2 -.->|"label set"| S6
+%%{init: {"flowchart": {"wrappingWidth": 260}}}%%
+flowchart TB
+    subgraph R1["Data preparation"]
+        direction LR
+        S1["<b>1 · Company selection</b><div style='text-align:left'>• S#amp;P 500: 503 companies<br/>• Filter: a 10-K filed every year 2010–2025 → 396 eligible<br/>• Random sample: 10 companies per GICS sector (fixed seed)<br/><i>notebooks/step1_explore_companies.ipynb</i></div>"]
+        S3["<b>3 · Item 1A extraction</b><div style='text-align:left'>• SEC EDGAR API: filing index + full 10-K HTML<br/>• Locate “Risk Factors”: longest candidate up to the next item, ≥ 1,000 characters<br/>• 1,661 of 1,760 filings extracted (94%)<br/><i>src/step1_edgar.py</i></div>"]
+        S4["<b>4 · Preprocessing</b><div style='text-align:left'>• Structural cleaning only: page numbers, headers, broken lines<br/>• Chunking: 1 paragraph ≈ 1 risk factor; &lt; 20 words dropped, &gt; 400 split → 76,581 chunks<br/>• Keyword filter: keep chunks with ≥ 1 dictionary phrase (19.5%)<br/><i>src/step2_preprocess.py<br/>src/step2_keyword_filter.py</i></div>"]
+        S2["<b>2 · Keyword dictionary (parallel input)</b><div style='text-align:left'>• Risk categories and keywords from 5 papers on reputational risk<br/>• Merged into 14 categories, generic terms removed<br/>• Extended with 10-K phrasing (LLM-assisted) → 358 phrases<br/><i>keyword_categories.json</i></div>"]
+        S1 -->|"110 companies<br/>× 16 years"| S3
+        S3 -->|"1,661<br/>risk sections"| S4
+        S2 -->|"filter"| S4
+    end
+    subgraph R2["Modelling and output"]
+        direction LR
+        S5["<b>5 · Dynamic topic modelling</b><div style='text-align:left'>• Remove 16 duplicates → 14,923 chunks<br/>• Embed: all-mpnet-base-v2<br/>• Reduce: UMAP (5 dimensions)<br/>• Cluster: HDBSCAN (number of topics not fixed)<br/>• Tune: 36 configurations, NPMI coherence<br/>• Label: c-TF-IDF keywords<br/>• Track: topic frequency per year<br/><i>src/step3_model.py<br/>src/step3_tune_hyperparameters.py</i></div>"]
+        S6["<b>6 · Evaluation</b><div style='text-align:left'>• 150 random chunks (1%) labelled by hand → 176 label rows<br/>• Label set: the 14 dictionary categories (step 2)<br/>• Predicted topic per chunk<br/>• BERTScore F1: topic keywords vs. category keywords<br/>• Mean F1 per topic: 0.792<br/><i>src/step4_evaluate.py</i></div>"]
+        S7["<b>7 · Streamlit dashboard</b><div style='text-align:left'>• ① Data<br/>• ② Keyword Dictionary<br/>• ③ Model Results: Trends · Explorer · Map<br/>• ④ Evaluation<br/><i>app/app.py</i></div>"]
+        S5 -->|"29 topics<br/>29.4% unassigned"| S6
+        S6 -->|"outputs of<br/>steps 1–6"| S7
+    end
+    R1 ==>|"14,939 chunks"| R2
     classDef step fill:#E5E7EB,stroke:#6B7280,color:#111827
     classDef side fill:#D1D5DB,stroke:#6B7280,color:#111827,stroke-dasharray:4 3
+    classDef row fill:#FFFFFF,stroke:#9CA3AF,color:#111827
     class S1,S3,S4,S5,S6,S7 step
     class S2 side
+    class R1,R2 row
 ```
 
-*The diagram is wide: use the zoom and pan buttons, or open it in full screen, to read the details.*
+*File prefixes follow the code's own numbering: `step1` = company selection and extraction, `step2` = preprocessing, `step3` = model, `step4` = evaluation.*
 
 ## Results
 
@@ -143,7 +147,7 @@ HDBSCAN does not need the number of topics in advance, so the categories can eme
 
 **Gold standard.** 150 randomly drawn chunks (1% of the filtered corpus) were labelled by hand with one or more of the 14 dictionary categories ([`data/step4_corpus_sample_150_manual.csv`](data/step4_corpus_sample_150_manual.csv)). Chunks with several labels are split into one row per label, which gives 176 rows.
 
-**Metric.** The 29 discovered topics and the 14 predefined categories have no one-to-one mapping, so exact label matching does not work. Instead, BERTScore (Zhang et al., 2020) compares the *meaning* of each chunk's predicted topic keywords with the keyword list of the category a human assigned ([`src/step4_evaluate.py`](src/step4_evaluate.py)). It uses contextual BERT embeddings, which makes it more robust than exact string matching.
+**Metric.** The 29 discovered topics and the 14 predefined categories have no one-to-one mapping, so exact label matching does not work. Instead, BERTScore (Zhang et al., 2020) compares the *meaning* of each chunk's predicted topic keywords with the keyword list of the category a human assigned ([`src/step4_evaluate.py`](src/step4_evaluate.py)). It works on contextual embeddings of a pretrained transformer (roberta-large, the bert-score default for English), which makes it more robust than exact string matching.
 
 **Result.** The mean BERTScore F1 per topic is **0.792**. 27 of the 29 topics have at least one manually labelled chunk; the other two have no score, which is a gap in evaluation-set coverage, not an error.
 
@@ -181,12 +185,14 @@ My own focus was:
 
 **Dashboard only** (reads the precomputed outputs in this repository):
 
+The repository includes all intermediate data (~400 MB), which is why the dashboard runs without re-running the pipeline.
+
 ```bash
 pip install -r app/requirements.txt
 streamlit run app/app.py
 ```
 
-**Full pipeline** (run all commands from the repository root):
+**Full pipeline** (requires Python ≥ 3.11 because of pandas 3; run all commands from the repository root):
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
@@ -213,11 +219,15 @@ Note: UMAP results can differ slightly between machines and library versions, so
 │   ├── step1_edgar.py              EDGAR client: filing lists, download, Item 1A extraction
 │   ├── step2_preprocess.py         Cleaning and chunking
 │   ├── step2_keyword_filter.py     Keep chunks that match the dictionary
+│   ├── step2_analyze_chunk_size.py Chunk-length analysis behind the 20–400-word thresholds
 │   ├── step3_model.py              BERTopic + dynamic topics
 │   ├── step3_tune_hyperparameters.py   Grid search with NPMI coherence
 │   ├── step3_visualize.py          Interactive Plotly charts
 │   ├── step3_sync_assignments.py   Rebuild corpus topics from the saved model
-│   └── step4_evaluate.py           BERTScore evaluation against the gold standard
+│   ├── step4_evaluate.py           BERTScore evaluation against the gold standard
+│   ├── make_corpus_sample.py       Draws the 150-chunk evaluation sample
+│   ├── make_keyword_csv.py         Exports the keyword dictionary to CSV
+│   └── make_keyword_excel.py       Exports the keyword dictionary to Excel
 ├── data/
 │   ├── item1a/             Extracted Item 1A text, one file per company and year
 │   ├── processed/          Chunks, filtered corpus, embeddings, corpus with topics
@@ -244,6 +254,6 @@ Note: UMAP results can differ slightly between machines and library versions, so
 - Hanay, U., İnce, H., & Işık, G. (2024). Identifying Key Factors of Reputational Risk in Finance Sector Using a Linguistic Fuzzy Modeling Approach. *Systems, 12*(10), 440. https://doi.org/10.3390/systems12100440
 - Perera, S., Jin, X., Maurushat, A., & Opoku, D.-G. J. (2022). Factors Affecting Reputational Damage to Organisations Due to Cyberattacks. *Informatics, 9*(1), 28. https://doi.org/10.3390/informatics9010028
 - Rajagopal, V., Shanmugam, P. V., & Nandre, R. (2022). Quantifying reputation risk using a fuzzy cognitive map: A case of a pharmaceutical supply chain. *Journal of Advances in Management Research, 19*(1), 78–105. https://doi.org/10.1108/JAMR-08-2020-0203
-- Tonello, M. (2007). *Reputation Risk: A Corporate Governance Perspective* (Research Report R-1412-07-WG). The Conference Board.
+- Tonello, M. (2007). *Reputation Risk: A Corporate Governance Perspective* (Research Report R-1412-07-WG). The Conference Board. https://www.conference-board.org/publications/publicationdetail.cfm?publicationid=1390
 - Zhang, T., Kishore, V., Wu, F., Weinberger, K. Q., & Artzi, Y. (2020). BERTScore: Evaluating Text Generation with BERT. *arXiv:1904.09675.* https://arxiv.org/abs/1904.09675
 - Zhu, X., Wang, Y., & Li, J. (2022). What drives reputational risk? Evidence from textual risk disclosures in financial statements. *Humanities and Social Sciences Communications, 9*(1). https://doi.org/10.1057/s41599-022-01341-y
