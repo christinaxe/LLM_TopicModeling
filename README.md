@@ -4,13 +4,18 @@
 
 University group project (5 people) · NLP Lab, HWR Berlin (*Topic Modelling for Reputational Event Categorisation*) · my focus: Streamlit dashboard and evaluation → [details](#my-contribution)
 
-[![Live dashboard](https://img.shields.io/badge/Live_dashboard-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://llm-topic-modeling.streamlit.app)
+<p align="center">
+  <a href="https://llm-topic-modeling.streamlit.app"><img src="https://img.shields.io/badge/%E2%96%B6%20Open%20the%20live%20dashboard-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white" alt="Open the live dashboard"></a>
+</p>
+
 ![BERTopic](https://img.shields.io/badge/BERTopic-0.17-1F3A5F)
 ![Data](https://img.shields.io/badge/Data-SEC_EDGAR-2E6F7E)
 
 [![Dashboard: topics over time](docs/images/dashboard_trends.png)](https://llm-topic-modeling.streamlit.app)
 
 *Topics over time in the [live dashboard](https://llm-topic-modeling.streamlit.app): absolute chunk counts per topic and year. The total number of chunks per year grows from 567 (2010) to 1,388 (2025).*
+
+### ▶ [Explore the interactive dashboard →](https://llm-topic-modeling.streamlit.app)
 
 ---
 
@@ -25,7 +30,7 @@ University group project (5 people) · NLP Lab, HWR Berlin (*Topic Modelling for
 | **Keyword dictionary** | 14 risk categories, 358 phrases from 5 academic papers |
 | **Model** | BERTopic + dynamic topic modelling, tuned over 36 configurations → **29 topics** (29.4% of chunks unassigned) |
 | **Evaluation** | 150 hand-labelled chunks · mean BERTScore F1 **0.792** |
-| **Interface** | Streamlit dashboard with four tabs, deployed on Streamlit Community Cloud |
+| **Interface** | [Streamlit dashboard](https://llm-topic-modeling.streamlit.app) with four tabs, deployed on Streamlit Community Cloud |
 | **Tech stack** | Python · pandas · sentence-transformers · UMAP · HDBSCAN · BERTopic · bert-score · Streamlit · Plotly |
 
 ## The problem
@@ -38,37 +43,12 @@ US-listed companies must describe their material risks in **Item 1A ("Risk Facto
 
 ## Pipeline
 
-The project runs in seven steps: data preparation (top row) and modelling and output (bottom row). Arrows show how much data passes to the next step. The keyword dictionary is built in parallel; it filters the text in step 4 and provides the label set for the hand-labelled gold standard in step 6.
+The project runs in seven steps. **Scroll sideways to see all of them.** The bold labels between the steps show how much data passes on; the keyword dictionary (top) is built in parallel, filters the text in step 4 and provides the label set for the hand-labelled gold standard in step 6.
 
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 260}}}%%
-flowchart TB
-    subgraph R1["Data preparation"]
-        direction LR
-        S1["<b>1 · Company selection</b><div style='text-align:left'>• S#amp;P 500: 503 companies<br/>• Filter: a 10-K filed every year 2010–2025 → 396 eligible<br/>• Random sample: 10 companies per GICS sector (fixed seed)<br/><i>notebooks/step1_explore_companies.ipynb</i></div>"]
-        S3["<b>3 · Item 1A extraction</b><div style='text-align:left'>• SEC EDGAR API: filing index + full 10-K HTML<br/>• Locate “Risk Factors”: longest candidate up to the next item, ≥ 1,000 characters<br/>• 1,661 of 1,760 filings extracted (94%)<br/><i>src/step1_edgar.py</i></div>"]
-        S4["<b>4 · Preprocessing</b><div style='text-align:left'>• Structural cleaning only: page numbers, headers, broken lines<br/>• Chunking: 1 paragraph ≈ 1 risk factor; &lt; 20 words dropped, &gt; 400 split → 76,581 chunks<br/>• Keyword filter: keep chunks with ≥ 1 dictionary phrase (19.5%)<br/><i>src/step2_preprocess.py<br/>src/step2_keyword_filter.py</i></div>"]
-        S2["<b>2 · Keyword dictionary (parallel input)</b><div style='text-align:left'>• Risk categories and keywords from 5 papers on reputational risk<br/>• Merged into 14 categories, generic terms removed<br/>• Extended with 10-K phrasing (LLM-assisted) → 358 phrases<br/><i>keyword_categories.json</i></div>"]
-        S1 -->|"110 companies<br/>× 16 years"| S3
-        S3 -->|"1,661<br/>risk sections"| S4
-        S2 -->|"filter"| S4
-    end
-    subgraph R2["Modelling and output"]
-        direction LR
-        S5["<b>5 · Dynamic topic modelling</b><div style='text-align:left'>• Remove 16 duplicates → 14,923 chunks<br/>• Embed: all-mpnet-base-v2<br/>• Reduce: UMAP (5 dimensions)<br/>• Cluster: HDBSCAN (number of topics not fixed)<br/>• Tune: 36 configurations, NPMI coherence<br/>• Label: c-TF-IDF keywords<br/>• Track: topic frequency per year<br/><i>src/step3_model.py<br/>src/step3_tune_hyperparameters.py</i></div>"]
-        S6["<b>6 · Evaluation</b><div style='text-align:left'>• 150 random chunks (1%) labelled by hand → 176 label rows<br/>• Label set: the 14 dictionary categories (step 2)<br/>• Predicted topic per chunk<br/>• BERTScore F1: topic keywords vs. category keywords<br/>• Mean F1 per topic: 0.792<br/><i>src/step4_evaluate.py</i></div>"]
-        S7["<b>7 · Streamlit dashboard</b><div style='text-align:left'>• ① Data<br/>• ② Keyword Dictionary<br/>• ③ Model Results: Trends · Explorer · Map<br/>• ④ Evaluation<br/><i>app/app.py</i></div>"]
-        S5 -->|"29 topics<br/>29.4% unassigned"| S6
-        S6 -->|"outputs of<br/>steps 1–6"| S7
-    end
-    R1 ==>|"14,939 chunks"| R2
-    classDef step fill:#E5E7EB,stroke:#6B7280,color:#111827
-    classDef side fill:#D1D5DB,stroke:#6B7280,color:#111827,stroke-dasharray:4 3
-    classDef row fill:#FFFFFF,stroke:#9CA3AF,color:#111827
-    class S1,S3,S4,S5,S6,S7 step
-    class S2 side
-    class R1,R2 row
-```
+<table>
+<tr><td colspan="4"></td><td valign="top"><b>2&nbsp;·&nbsp;Keyword&nbsp;dictionary&nbsp;(parallel&nbsp;input)</b><br>•&nbsp;Risk&nbsp;categories&nbsp;and&nbsp;keywords&nbsp;from&nbsp;5&nbsp;papers&nbsp;on&nbsp;reputational&nbsp;risk<br>•&nbsp;Merged&nbsp;into&nbsp;14&nbsp;categories,&nbsp;generic&nbsp;terms&nbsp;removed<br>•&nbsp;Extended&nbsp;with&nbsp;10-K&nbsp;phrasing&nbsp;(LLM-assisted)&nbsp;→&nbsp;358&nbsp;phrases<br>•&nbsp;↓&nbsp;filters&nbsp;the&nbsp;chunks&nbsp;in&nbsp;step&nbsp;4&nbsp;·&nbsp;provides&nbsp;the&nbsp;label&nbsp;set&nbsp;for&nbsp;step&nbsp;6<br><sub><code>keyword_categories.json</code></sub></td><td colspan="6"></td></tr>
+<tr><td valign="top"><b>1&nbsp;·&nbsp;Company&nbsp;selection</b><br>•&nbsp;S&amp;P&nbsp;500:&nbsp;503&nbsp;companies<br>•&nbsp;Filter:&nbsp;a&nbsp;10-K&nbsp;filed&nbsp;every&nbsp;year&nbsp;2010–2025&nbsp;→&nbsp;396&nbsp;eligible<br>•&nbsp;Random&nbsp;sample:&nbsp;10&nbsp;companies&nbsp;per&nbsp;GICS&nbsp;sector&nbsp;(fixed&nbsp;seed)<br><sub><code>notebooks/step1_explore_companies.ipynb</code></sub></td><td align="center"><b>110&nbsp;companies<br>×&nbsp;16&nbsp;years</b><br>⟶</td><td valign="top"><b>3&nbsp;·&nbsp;Item&nbsp;1A&nbsp;extraction</b><br>•&nbsp;SEC&nbsp;EDGAR&nbsp;API:&nbsp;filing&nbsp;index&nbsp;+&nbsp;full&nbsp;10-K&nbsp;HTML<br>•&nbsp;Locate&nbsp;“Risk&nbsp;Factors”:&nbsp;longest&nbsp;candidate&nbsp;up&nbsp;to&nbsp;the&nbsp;next&nbsp;item<br>•&nbsp;Reject&nbsp;sections&nbsp;under&nbsp;1,000&nbsp;characters<br>•&nbsp;1,661&nbsp;of&nbsp;1,760&nbsp;filings&nbsp;extracted&nbsp;(94%)<br><sub><code>src/step1_edgar.py</code></sub></td><td align="center"><b>1,661<br>risk&nbsp;sections</b><br>⟶</td><td valign="top"><b>4&nbsp;·&nbsp;Preprocessing</b><br>•&nbsp;Structural&nbsp;cleaning&nbsp;only:&nbsp;page&nbsp;numbers,&nbsp;headers,&nbsp;broken&nbsp;lines<br>•&nbsp;Chunking:&nbsp;1&nbsp;paragraph&nbsp;≈&nbsp;1&nbsp;risk&nbsp;factor<br>•&nbsp;&lt;&nbsp;20&nbsp;words&nbsp;dropped,&nbsp;&gt;&nbsp;400&nbsp;words&nbsp;split&nbsp;→&nbsp;76,581&nbsp;chunks<br>•&nbsp;Keyword&nbsp;filter:&nbsp;keep&nbsp;chunks&nbsp;with&nbsp;≥&nbsp;1&nbsp;dictionary&nbsp;phrase&nbsp;(19.5%)<br><sub><code>src/step2_preprocess.py</code></sub><br><sub><code>src/step2_keyword_filter.py</code></sub></td><td align="center"><b>14,939<br>chunks</b><br>⟶</td><td valign="top"><b>5&nbsp;·&nbsp;Dynamic&nbsp;topic&nbsp;modelling</b><br>•&nbsp;Remove&nbsp;16&nbsp;duplicates&nbsp;→&nbsp;14,923&nbsp;chunks<br>•&nbsp;Embed:&nbsp;all-mpnet-base-v2<br>•&nbsp;Reduce:&nbsp;UMAP&nbsp;(5&nbsp;dimensions)<br>•&nbsp;Cluster:&nbsp;HDBSCAN&nbsp;(number&nbsp;of&nbsp;topics&nbsp;not&nbsp;fixed)<br>•&nbsp;Tune:&nbsp;36&nbsp;configurations,&nbsp;NPMI&nbsp;coherence<br>•&nbsp;Label:&nbsp;c-TF-IDF&nbsp;keywords<br>•&nbsp;Track:&nbsp;topic&nbsp;frequency&nbsp;per&nbsp;year<br><sub><code>src/step3_model.py</code></sub><br><sub><code>src/step3_tune_hyperparameters.py</code></sub></td><td align="center"><b>29&nbsp;topics<br>29.4%&nbsp;unassigned</b><br>⟶</td><td valign="top"><b>6&nbsp;·&nbsp;Evaluation</b><br>•&nbsp;150&nbsp;random&nbsp;chunks&nbsp;(1%)&nbsp;labelled&nbsp;by&nbsp;hand&nbsp;→&nbsp;176&nbsp;label&nbsp;rows<br>•&nbsp;Label&nbsp;set:&nbsp;the&nbsp;14&nbsp;dictionary&nbsp;categories&nbsp;(step&nbsp;2)<br>•&nbsp;Predicted&nbsp;topic&nbsp;per&nbsp;chunk<br>•&nbsp;BERTScore&nbsp;F1:&nbsp;topic&nbsp;keywords&nbsp;vs.&nbsp;category&nbsp;keywords<br>•&nbsp;Mean&nbsp;F1&nbsp;per&nbsp;topic:&nbsp;0.792<br><sub><code>src/step4_evaluate.py</code></sub></td><td align="center"><b>outputs&nbsp;of<br>steps&nbsp;1–6</b><br>⟶</td><td valign="top"><b>7&nbsp;·&nbsp;Streamlit&nbsp;dashboard</b><br>•&nbsp;①&nbsp;Data<br>•&nbsp;②&nbsp;Keyword&nbsp;Dictionary<br>•&nbsp;③&nbsp;Model&nbsp;Results:&nbsp;Trends&nbsp;·&nbsp;Explorer&nbsp;·&nbsp;Map<br>•&nbsp;④&nbsp;Evaluation<br><sub><code>app/app.py</code></sub></td></tr>
+</table>
 
 *File prefixes follow the code's own numbering: `step1` = company selection and extraction, `step2` = preprocessing, `step3` = model, `step4` = evaluation.*
 
