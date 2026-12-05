@@ -152,6 +152,19 @@ st.markdown("""
 hr {
     border-color: #E1E6EB !important;
 }
+div[class*="st-key-pipeline_overview"] [data-testid="stExpander"] details {
+    border-color: #CDD3DA;
+}
+div[class*="st-key-pipeline_overview"] [data-testid="stExpander"] summary {
+    background-color: #EEF0F3;
+    padding-top: 14px;
+    padding-bottom: 14px;
+}
+div[class*="st-key-pipeline_overview"] [data-testid="stExpander"] summary p {
+    font-size: 20px;
+    font-weight: 700;
+    color: #1F2937;
+}
 div[class*="st-key-methodology_"] [data-testid="stExpander"] summary p {
     font-size: 14px;
     font-weight: 600;
@@ -278,9 +291,10 @@ def render_pipeline():
     )
 
 
-with st.expander("How the pipeline works: 7 steps from SEC filings to topics", expanded=False):
-    st.caption("Scroll sideways to see all steps. Arrows show how much data passes to the next step.")
-    render_pipeline()
+with st.container(key="pipeline_overview"):
+    with st.expander("**How the pipeline works: 7 steps from SEC filings to topics**", expanded=False):
+        st.caption("Scroll sideways to see all steps. Arrows show how much data passes to the next step.")
+        render_pipeline()
 
 # ── Data loaders ───────────────────────────────────────────────────────────────
 @st.cache_data
