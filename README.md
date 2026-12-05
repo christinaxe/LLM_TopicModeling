@@ -2,9 +2,15 @@
 
 **Tracking how 109 S&P 500 companies describe reputational risk across 16 years of annual reports, using dynamic topic modelling with BERTopic.**
 
+*Project: Topic Modelling for Reputational Event Categorisation · NLP Lab, Berlin School of Economics and Law (HWR Berlin)*
+
+University group project (5 people) · my focus: Streamlit dashboard and evaluation → [details](#my-contribution)
+
 [![Live dashboard](https://img.shields.io/badge/Live_dashboard-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://llm-topic-modeling.streamlit.app)
 ![BERTopic](https://img.shields.io/badge/BERTopic-0.17-1F3A5F)
 ![Data](https://img.shields.io/badge/Data-SEC_EDGAR-2E6F7E)
+
+**Tech stack:** Python · pandas · sentence-transformers · UMAP · HDBSCAN · BERTopic · bert-score · Streamlit · Plotly
 
 [![Dashboard: topics over time](docs/images/dashboard_trends.png)](https://llm-topic-modeling.streamlit.app)
 
@@ -19,7 +25,7 @@
 | **Companies** | 110 S&P 500 companies sampled, 10 per GICS sector (11 sectors); 109 with extracted filings |
 | **Period** | 2010–2025, one 10-K per company per year |
 | **Filings** | 1,661 of 1,760 Item 1A sections extracted (94%) |
-| **Text** | 76,581 paragraph chunks → **14,923** that mention reputational risk |
+| **Text** | 76,581 paragraph chunks → **14,923** that contain at least one dictionary phrase |
 | **Keyword dictionary** | 14 risk categories, 358 phrases from 5 academic papers |
 | **Model** | BERTopic + dynamic topic modelling, tuned over 36 configurations → **29 topics** (29.4% of chunks unassigned) |
 | **Evaluation** | 150 hand-labelled chunks · mean BERTScore F1 **0.792** |
@@ -35,20 +41,32 @@ US-listed companies must describe their material risks in **Item 1A ("Risk Facto
 
 ## Pipeline
 
+The project runs in seven steps. Arrows show how much data passes to the next step; the keyword dictionary is used twice, to filter the text and as the label set for the hand-labelled gold standard.
+
 ```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 280}}}%%
 flowchart LR
-    A["1 · Company selection<br/>110 companies"]
-    B["2 · Keyword dictionary<br/>14 categories, 358 phrases"]
-    C["3 · Item 1A extraction<br/>1,661 filings"]
-    D["4 · Preprocessing<br/>14,923 chunks"]
-    E["5 · BERTopic, dynamic<br/>29 topics"]
-    F["6 · Evaluation<br/>150 labelled chunks, BERTScore"]
-    G["7 · Streamlit dashboard"]
-    A --> C --> D --> E --> F --> G
-    B --> D
+    S1["<b>1 · Company selection</b><div style='text-align:left'>• S#amp;P 500: 503 companies<br/>• Filter: a 10-K filed every year 2010–2025 → 396 eligible<br/>• Random sample: 10 companies per GICS sector (fixed seed)<br/><i>step1_explore_companies.ipynb</i></div>"]
+    S2["<b>2 · Keyword dictionary</b><div style='text-align:left'>• Risk categories and keywords from 5 papers on reputational risk<br/>• Merged into 14 categories, generic terms removed<br/>• Extended with 10-K phrasing (LLM-assisted) → 358 phrases<br/><i>keyword_categories.json</i></div>"]
+    S3["<b>3 · Item 1A extraction</b><div style='text-align:left'>• SEC EDGAR API: filing index + full 10-K HTML<br/>• Locate “Risk Factors”: longest candidate up to the next item, ≥ 1,000 characters<br/>• 1,661 of 1,760 filings extracted (94%)<br/><i>src/step1_edgar.py</i></div>"]
+    S4["<b>4 · Preprocessing</b><div style='text-align:left'>• Structural cleaning only: page numbers, headers, broken lines<br/>• Chunking: 1 paragraph ≈ 1 risk factor; &lt; 20 words dropped, &gt; 400 split → 76,581 chunks<br/>• Keyword filter: keep chunks with ≥ 1 dictionary phrase (19.5%)<br/><i>src/step2_preprocess.py<br/>src/step2_keyword_filter.py</i></div>"]
+    S5["<b>5 · Dynamic topic modelling</b><div style='text-align:left'>• Embed: all-mpnet-base-v2<br/>• Reduce: UMAP (5 dimensions)<br/>• Cluster: HDBSCAN (number of topics not fixed)<br/>• Tune: 36 configurations, NPMI coherence<br/>• Label: c-TF-IDF keywords<br/>• Track: topic frequency per year<br/><i>src/step3_model.py</i></div>"]
+    S6["<b>6 · Evaluation</b><div style='text-align:left'>• 150 random chunks (1%) labelled by hand → 176 label rows<br/>• Predicted topic per chunk<br/>• BERTScore F1: topic keywords vs. category keywords<br/>• Mean F1: 0.792<br/><i>src/step4_evaluate.py</i></div>"]
+    S7["<b>7 · Streamlit dashboard</b><div style='text-align:left'>• ① Data<br/>• ② Keyword Dictionary<br/>• ③ Model Results: Trends · Explorer · Map<br/>• ④ Evaluation<br/><i>app/app.py</i></div>"]
+    S1 -->|"110 companies<br/>× 16 years"| S3
+    S3 -->|"1,661<br/>risk sections"| S4
+    S4 -->|"14,923<br/>chunks"| S5
+    S5 -->|"29 topics<br/>29.4% unassigned"| S6
+    S6 -->|"results"| S7
+    S2 -->|"filter"| S4
+    S2 -.->|"label set"| S6
     classDef step fill:#E5E7EB,stroke:#6B7280,color:#111827
-    class A,B,C,D,E,F,G step
+    classDef side fill:#D1D5DB,stroke:#6B7280,color:#111827,stroke-dasharray:4 3
+    class S1,S3,S4,S5,S6,S7 step
+    class S2 side
 ```
+
+*The diagram is wide: use the zoom and pan buttons, or open it in full screen, to read the details.*
 
 ## Results
 
@@ -79,47 +97,41 @@ The full list of 29 topics is in [`outputs/step4_evaluation_results.csv`](output
 
 ![Sample chunks per topic](docs/images/dashboard_sample_chunks.png)
 
-## Method
+## Method: key design decisions
+
+The diagram above shows *what* happens in each step. This section explains *why*.
 
 ### 1 · Company selection
-S&P 500 constituents were filtered to the 396 companies that filed a 10-K in **every year from 2010 to 2025**, giving a gap-free panel. From these, 10 companies per GICS sector were drawn at random (fixed seed), so no single industry dominates the topics. ([`notebooks/step1_explore_companies.ipynb`](notebooks/step1_explore_companies.ipynb))
+Only companies that filed a 10-K in **every year from 2010 to 2025** were eligible, so the dataset is balanced and gap-free across the full study period. 2026 is excluded because its filings are still arriving, which would leave the final year incomplete. Sampling the same number of companies per GICS sector keeps any single industry from dominating the topics. ([`notebooks/step1_explore_companies.ipynb`](notebooks/step1_explore_companies.ipynb))
 
 ### 2 · Keyword dictionary
-Risk categories and keywords were extracted manually from five papers (Tonello 2007; Zhu et al. 2022; Rajagopal et al. 2022; Perera et al. 2022; Hanay et al. 2024). They were then merged into 14 categories, cleaned of generic terms, and extended with phrases that actually appear in 10-K filings with the help of an LLM. The full process, including the prompts used, is documented in [`dictionary-documentation.md`](dictionary-documentation.md); the dictionary itself is [`keyword_categories.json`](keyword_categories.json).
+Reputational risk is rarely named directly; it is triggered by events such as product failures, data breaches or misconduct. The dictionary therefore covers these underlying categories, taken from the literature (Tonello 2007; Zhu et al. 2022; Rajagopal et al. 2022; Perera et al. 2022; Hanay et al. 2024), rather than terms like "reputational risk" alone. The full process, including the LLM prompts used for enrichment, is documented in [`dictionary-documentation.md`](dictionary-documentation.md); the dictionary itself is [`keyword_categories.json`](keyword_categories.json).
 
 **Category activity by sector.** Which sectors mention each risk category most: chunk counts grouped by category and sector (from the dashboard).
 
 ![Category activity by sector](docs/images/dashboard_sector_heatmap.png)
 
 ### 3 · Item 1A extraction
-Filings are fetched through SEC EDGAR's public API ([`src/step1_edgar.py`](src/step1_edgar.py), [`notebooks/step1_extraction_pipeline.ipynb`](notebooks/step1_extraction_pipeline.ipynb)).
+([`src/step1_edgar.py`](src/step1_edgar.py), [`notebooks/step1_extraction_pipeline.ipynb`](notebooks/step1_extraction_pipeline.ipynb))
 
 <details>
 <summary>Two problems that had to be solved</summary>
 
 - **Incomplete filing histories.** EDGAR's submissions feed returns only a company's most recent ~1,000 filings. For very active filers such as banks, this silently cuts off history before 2010. The extractor pages through EDGAR's archived filing index to recover the full history.
-- **No fixed 10-K layout.** "Item 1A" also appears in tables of contents and cross-references. The extractor builds every candidate section, keeps the longest one that ends at a following section header, and rejects anything under 1,000 characters.
-
-The result is 1,661 of 1,760 filings extracted (94%).
+- **No fixed 10-K layout.** "Item 1A" also appears in tables of contents and cross-references. The extractor therefore builds every candidate section, keeps the longest one that ends at a following section header, and rejects anything under 1,000 characters.
 </details>
 
 ### 4 · Preprocessing
 ([`src/step2_preprocess.py`](src/step2_preprocess.py), [`src/step2_keyword_filter.py`](src/step2_keyword_filter.py))
 
-- **Structural cleaning only:** line endings are normalised, page numbers, running headers and "Table of Contents" lines are removed, and lines broken mid-sentence are rejoined. There is deliberately no lowercasing, stop-word removal or lemmatisation, because the sentence-transformer needs natural language. Stop words are removed later, only for the topic keywords.
-- **Chunking:** one Item 1A section contains 20–40 distinct risks, and a single embedding per section would blur them together. Sections are split at paragraph boundaries, so one chunk is roughly one risk factor. Fragments under 20 words are dropped, and paragraphs over 400 words are split at sentence boundaries. The 400-word cap sits just above the 90th percentile of paragraph length ([analysis](data/processed/step2_chunk_size_analysis.md), [histogram](data/processed/step2_paragraph_length_distribution.png)).
-- **Keyword filter:** only chunks that contain at least one dictionary phrase are kept, which removes boilerplate and keeps the reputational signal. Of 76,581 chunks, 14,939 are kept (19.5%), and 14,923 after removing duplicates.
+- **Why only structural cleaning:** the sentence-transformer embeds meaning from natural language, so lowercasing, stop-word removal or lemmatisation would remove signal, not noise. Stop words are removed later, only for the topic keywords.
+- **Why chunk:** one Item 1A section contains 20–40 distinct risks, and a single embedding per section would blur them into one average. Splitting at paragraph boundaries keeps roughly one risk factor per chunk. The 400-word cap sits just above the 90th percentile of paragraph length ([analysis](data/processed/step2_chunk_size_analysis.md), [histogram](data/processed/step2_paragraph_length_distribution.png)).
+- **Why filter before modelling:** keeping only chunks with a dictionary phrase removes boilerplate, so the model clusters reputational risk language instead of generic risk text. 14,939 chunks matched; 14,923 remain after removing duplicates.
 
 ### 5 · BERTopic + dynamic topic modelling
 ([`src/step3_model.py`](src/step3_model.py), [`src/step3_tune_hyperparameters.py`](src/step3_tune_hyperparameters.py))
 
-| Component | Choice |
-|---|---|
-| Embeddings | `all-mpnet-base-v2` (sentence-transformers) |
-| Dimensionality reduction | UMAP, 5 components, cosine metric |
-| Clustering | HDBSCAN (number of topics is not fixed in advance) |
-| Topic representation | c-TF-IDF with English stop words removed |
-| Dynamics | `topics_over_time` with the filing year as timestamp |
+HDBSCAN does not need the number of topics in advance, so the categories can emerge from the data. Fitting topic frequencies per filing year (`topics_over_time`) shows how each topic develops over 2010–2025 instead of one static snapshot.
 
 <details>
 <summary>Hyperparameter search</summary>
@@ -174,7 +186,7 @@ pip install -r app/requirements.txt
 streamlit run app/app.py
 ```
 
-**Full pipeline:**
+**Full pipeline** (run all commands from the repository root):
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
