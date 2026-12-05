@@ -28,7 +28,7 @@ PIPELINE_STEPS = [
      ["S&P 500: 503 companies",
       "Filter: a 10-K filed every year 2010–2025 → 396 eligible",
       "Random sample, 10 per GICS sector (fixed seed)"],
-     "step1_explore_companies.ipynb", "110 companies × 16 years"),
+     "notebooks/step1_explore_companies.ipynb", "110 companies × 16 years"),
     ("3", "Item 1A extraction",
      ["SEC EDGAR API: filing index + 10-K HTML",
       "Locate “Risk Factors”: longest candidate up to the next item, ≥ 1,000 characters",
@@ -38,19 +38,21 @@ PIPELINE_STEPS = [
      ["Structural cleaning only (page numbers, headers, broken lines)",
       "Chunking: 1 paragraph ≈ 1 risk factor; < 20 words dropped, > 400 split → 76,581 chunks",
       "Keyword filter: keep chunks with ≥ 1 dictionary phrase (19.5%)"],
-     "src/step2_preprocess.py · src/step2_keyword_filter.py", "14,923 chunks"),
+     "src/step2_preprocess.py · src/step2_keyword_filter.py", "14,939 chunks"),
     ("5", "Dynamic topic modelling",
-     ["Embed: all-mpnet-base-v2",
+     ["Remove 16 duplicates → 14,923 chunks",
+      "Embed: all-mpnet-base-v2",
       "Reduce: UMAP (5 dimensions) · Cluster: HDBSCAN",
-      "Grid search: 36 configurations, NPMI coherence",
+      "Tune: 36 configurations, NPMI coherence",
       "Label: c-TF-IDF keywords · frequency per year"],
-     "src/step3_model.py", "29 topics · 29.4% unassigned"),
+     "src/step3_model.py · src/step3_tune_hyperparameters.py", "29 topics · 29.4% unassigned"),
     ("6", "Evaluation",
      ["150 random chunks (1%) labelled by hand → 176 label rows",
+      "Label set: the 14 dictionary categories (step 2)",
       "Predicted topic per chunk",
       "BERTScore F1: topic keywords vs. category keywords",
-      "Mean F1: 0.792"],
-     "src/step4_evaluate.py", ""),
+      "Mean F1 per topic: 0.792"],
+     "src/step4_evaluate.py", "outputs of steps 1–6"),
     ("7", "Streamlit dashboard",
      ["① Data · ② Keyword Dictionary",
       "③ Model Results: Trends · Explorer · Map",
@@ -59,7 +61,7 @@ PIPELINE_STEPS = [
 ]
 # Side input: feeds the keyword filter (step 4) and the gold-standard labels (step 6).
 PIPELINE_DICTIONARY = (
-    "2", "Keyword dictionary",
+    "2", "Keyword dictionary (parallel input)",
     ["5 papers on reputational risk",
      "Merged into 14 categories, generic terms removed",
      "Extended with 10-K phrasing (LLM-assisted) → 358 phrases"],
@@ -183,10 +185,14 @@ st.write(
 
 def _pipeline_card(number, headline, bullets, code, extra_class=""):
     items = "".join(f"<li>{b}</li>" for b in bullets)
+    # One file per line; long paths may only wrap after a "/".
+    files = "".join(
+        f"<div>{path.replace('/', '/<wbr>')}</div>" for path in code.split(" · ")
+    )
     return (
         f"<div class='pl-card {extra_class}'>"
         f"<div class='pl-head'><span class='pl-num'>{number}</span>{headline}</div>"
-        f"<ul>{items}</ul><div class='pl-code'>{code}</div></div>"
+        f"<ul>{items}</ul><div class='pl-code'>{files}</div></div>"
     )
 
 
@@ -194,7 +200,8 @@ def render_pipeline():
     """Horizontally scrollable overview of the pipeline steps."""
     # Grid columns: card, arrow, card, arrow, ... (one card per main step).
     n = len(PIPELINE_STEPS)
-    columns = " ".join(["250px", "120px"] * (n - 1) + ["250px"])
+    card_w, arrow_w = 250, 120
+    columns = " ".join([f"{card_w}px", f"{arrow_w}px"] * (n - 1) + [f"{card_w}px"])
     cells = []
     for i, (num, head, bullets, code, arrow) in enumerate(PIPELINE_STEPS):
         col = 2 * i + 1
@@ -203,20 +210,49 @@ def render_pipeline():
         if arrow is not None:
             cells.append(f"<div class='pl-arrow' style='grid-row:2;grid-column:{col + 1}'>"
                          f"<span>{arrow}</span><div class='pl-line'>→</div></div>")
-    # The dictionary sits above preprocessing (step 4) and evaluation (step 6).
+    # The dictionary sits above preprocessing (step 4): it filters the chunks there and
+    # a dashed connector carries it on to evaluation (step 6) as the label set.
     num, head, bullets, code = PIPELINE_DICTIONARY
     pre_col = 2 * [s[0] for s in PIPELINE_STEPS].index("4") + 1
     eval_col = 2 * [s[0] for s in PIPELINE_STEPS].index("6") + 1
     cells.append(
-        f"<div style='grid-row:1;grid-column:{pre_col} / {eval_col + 1}'>"
+        f"<div class='pl-dict' style='grid-row:1;grid-column:{pre_col}'>"
         f"{_pipeline_card(num, head, bullets, code, 'pl-input')}"
-        f"<div class='pl-feeds'><span>↓ filter for step 4</span>"
-        f"<span>↓ label set for step 6</span></div></div>"
+        f"<div class='pl-feed'>↓ filter</div></div>"
+    )
+    half_card = card_w // 2
+    cells.append(
+        f"<div class='pl-connector' style='grid-row:1;grid-column:{pre_col + 1} / {eval_col + 1}'>"
+        f"<div class='pl-h' style='right:{half_card}px'></div>"
+        f"<div class='pl-h-label' style='right:{half_card}px'>label set for the gold standard</div>"
+        f"<div class='pl-v' style='right:{half_card}px'></div>"
+        f"<div class='pl-v-head' style='right:{half_card - 6}px'>▼</div></div>"
     )
     st.markdown(
         """
 <style>
-.pl-wrap { overflow-x: auto; padding: 4px 2px 12px; }
+.pl-outer { position: relative; }
+.pl-outer::after { content: ""; position: absolute; top: 0; right: 0; bottom: 14px; width: 48px;
+                   pointer-events: none;
+                   background: linear-gradient(to right, rgba(255,255,255,0), #FFFFFF); }
+/* Streamlit makes scrollbars thin and transparent globally; reset that here so the
+   ::-webkit-scrollbar styles apply (Chrome/Safari) and the scrollbar stays visible. */
+.pl-wrap { overflow-x: auto; padding: 4px 2px 12px;
+           scrollbar-width: auto !important; scrollbar-color: auto !important; }
+@supports not selector(::-webkit-scrollbar) {
+  .pl-wrap { scrollbar-width: thin !important; scrollbar-color: #A9B2BC #EEF0F3 !important; }
+}
+.pl-wrap::-webkit-scrollbar { height: 10px; }
+.pl-wrap::-webkit-scrollbar-track { background: #EEF0F3; border-radius: 5px; }
+.pl-wrap::-webkit-scrollbar-thumb { background: #A9B2BC; border-radius: 5px; }
+.pl-dict { display: flex; flex-direction: column; }
+.pl-feed { text-align: center; font-size: 12px; font-weight: 600; color: #3A4652; padding-top: 4px; }
+.pl-connector { position: relative; }
+.pl-h { position: absolute; left: 0; top: 45%; border-top: 2px dashed #8A94A0; }
+.pl-h-label { position: absolute; left: 0; top: calc(45% - 22px); text-align: center;
+              font-size: 12px; font-weight: 600; color: #3A4652; }
+.pl-v { position: absolute; top: 45%; bottom: 8px; border-left: 2px dashed #8A94A0; }
+.pl-v-head { position: absolute; bottom: -6px; font-size: 12px; color: #8A94A0; }
 .pl-grid { display: grid; gap: 10px 0; align-items: stretch; width: max-content; }
 .pl-card { background: #EEF0F3; border: 1px solid #CDD3DA; border-radius: 10px;
            padding: 12px 14px; height: 100%; box-sizing: border-box; }
@@ -232,13 +268,12 @@ def render_pipeline():
             align-items: center; text-align: center; padding: 0 6px; }
 .pl-arrow span { font-size: 12px; color: #3A4652; font-weight: 600; line-height: 1.3; }
 .pl-line { font-size: 26px; color: #8A94A0; line-height: 1; }
-.pl-feeds { display: flex; justify-content: space-between; padding: 4px 8px 0;
-            font-size: 12px; color: #3A4652; font-weight: 600; }
 </style>
 """
-        f"<div class='pl-wrap'><div class='pl-grid' style='grid-template-columns:{columns}'>"
+        f"<div class='pl-outer'><div class='pl-wrap'>"
+        f"<div class='pl-grid' style='grid-template-columns:{columns}'>"
         + "".join(cells)
-        + "</div></div>",
+        + "</div></div></div>",
         unsafe_allow_html=True,
     )
 
