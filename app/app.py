@@ -20,7 +20,51 @@ KEYWORD_CATEGORIES_PATH = BASE_DIR / "keyword_categories.json"
 EVAL_SET_PATH = BASE_DIR / "outputs" / "step4_evaluation_set.csv"
 GRID_SEARCH_PATH = BASE_DIR / "outputs" / "step3_grid_search_results.csv"
 FILING_INDEX_PATH = BASE_DIR / "data" / "step1_filing_index.csv"
-PIPELINE_IMAGE_PATH = BASE_DIR / "app" / "assets" / "pipeline.png"
+
+# ── Pipeline overview (rendered at the top of the page) ──────────────────────────
+# Main data flow: (number, headline, bullet points, code, label of the arrow to the next step).
+PIPELINE_STEPS = [
+    ("1", "Company selection",
+     ["S&P 500: 503 companies",
+      "Filter: a 10-K filed every year 2010–2025 → 396 eligible",
+      "Random sample, 10 per GICS sector (fixed seed)"],
+     "step1_explore_companies.ipynb", "110 companies × 16 years"),
+    ("3", "Item 1A extraction",
+     ["SEC EDGAR API: filing index + 10-K HTML",
+      "Locate “Risk Factors”: longest candidate up to the next item, ≥ 1,000 characters",
+      "1,661 of 1,760 filings extracted (94%)"],
+     "src/step1_edgar.py", "1,661 risk sections"),
+    ("4", "Preprocessing",
+     ["Structural cleaning only (page numbers, headers, broken lines)",
+      "Chunking: 1 paragraph ≈ 1 risk factor; < 20 words dropped, > 400 split → 76,581 chunks",
+      "Keyword filter: keep chunks with ≥ 1 dictionary phrase (19.5%)"],
+     "src/step2_preprocess.py · src/step2_keyword_filter.py", "14,923 chunks"),
+    ("5", "Dynamic topic modelling",
+     ["Embed: all-mpnet-base-v2",
+      "Reduce: UMAP (5 dimensions) · Cluster: HDBSCAN",
+      "Grid search: 36 configurations, NPMI coherence",
+      "Label: c-TF-IDF keywords · frequency per year"],
+     "src/step3_model.py", "29 topics · 29.4% unassigned"),
+    ("6", "Evaluation",
+     ["150 random chunks (1%) labelled by hand → 176 label rows",
+      "Predicted topic per chunk",
+      "BERTScore F1: topic keywords vs. category keywords",
+      "Mean F1: 0.792"],
+     "src/step4_evaluate.py", ""),
+    ("7", "Streamlit dashboard",
+     ["① Data · ② Keyword Dictionary",
+      "③ Model Results: Trends · Explorer · Map",
+      "④ Evaluation"],
+     "app/app.py", None),
+]
+# Side input: feeds the keyword filter (step 4) and the gold-standard labels (step 6).
+PIPELINE_DICTIONARY = (
+    "2", "Keyword dictionary",
+    ["5 papers on reputational risk",
+     "Merged into 14 categories, generic terms removed",
+     "Extended with 10-K phrasing (LLM-assisted) → 358 phrases"],
+    "keyword_categories.json",
+)
 
 # Muted, professional palette for multi-line charts (many series)
 MUTED_PALETTE = px.colors.qualitative.Prism
@@ -137,14 +181,72 @@ st.write(
     "corpus. Model quality is assessed against a manually labeled gold standard."
 )
 
-if PIPELINE_IMAGE_PATH.exists():
-    st.image(str(PIPELINE_IMAGE_PATH), use_container_width=True)
-else:
-    with st.container(border=True):
-        st.markdown(
-            "<p style='text-align:center;color:#8A94A0;margin:48px 0;'>Pipeline diagram</p>",
-            unsafe_allow_html=True,
-        )
+def _pipeline_card(number, headline, bullets, code, extra_class=""):
+    items = "".join(f"<li>{b}</li>" for b in bullets)
+    return (
+        f"<div class='pl-card {extra_class}'>"
+        f"<div class='pl-head'><span class='pl-num'>{number}</span>{headline}</div>"
+        f"<ul>{items}</ul><div class='pl-code'>{code}</div></div>"
+    )
+
+
+def render_pipeline():
+    """Horizontally scrollable overview of the pipeline steps."""
+    # Grid columns: card, arrow, card, arrow, ... (one card per main step).
+    n = len(PIPELINE_STEPS)
+    columns = " ".join(["250px", "120px"] * (n - 1) + ["250px"])
+    cells = []
+    for i, (num, head, bullets, code, arrow) in enumerate(PIPELINE_STEPS):
+        col = 2 * i + 1
+        cells.append(f"<div style='grid-row:2;grid-column:{col}'>"
+                     f"{_pipeline_card(num, head, bullets, code)}</div>")
+        if arrow is not None:
+            cells.append(f"<div class='pl-arrow' style='grid-row:2;grid-column:{col + 1}'>"
+                         f"<span>{arrow}</span><div class='pl-line'>→</div></div>")
+    # The dictionary sits above preprocessing (step 4) and evaluation (step 6).
+    num, head, bullets, code = PIPELINE_DICTIONARY
+    pre_col = 2 * [s[0] for s in PIPELINE_STEPS].index("4") + 1
+    eval_col = 2 * [s[0] for s in PIPELINE_STEPS].index("6") + 1
+    cells.append(
+        f"<div style='grid-row:1;grid-column:{pre_col} / {eval_col + 1}'>"
+        f"{_pipeline_card(num, head, bullets, code, 'pl-input')}"
+        f"<div class='pl-feeds'><span>↓ filter for step 4</span>"
+        f"<span>↓ label set for step 6</span></div></div>"
+    )
+    st.markdown(
+        """
+<style>
+.pl-wrap { overflow-x: auto; padding: 4px 2px 12px; }
+.pl-grid { display: grid; gap: 10px 0; align-items: stretch; width: max-content; }
+.pl-card { background: #EEF0F3; border: 1px solid #CDD3DA; border-radius: 10px;
+           padding: 12px 14px; height: 100%; box-sizing: border-box; }
+.pl-card.pl-input { background: #E2E6EB; border-style: dashed; height: auto; }
+.pl-head { font-weight: 700; font-size: 15px; color: #1F2937; margin-bottom: 6px; }
+.pl-num { display: inline-block; min-width: 22px; height: 22px; line-height: 22px;
+          margin-right: 8px; border-radius: 11px; background: #5A6572; color: #FFFFFF;
+          font-size: 12px; text-align: center; }
+.pl-card ul { margin: 0 0 8px 0; padding-left: 18px; }
+.pl-card li { font-size: 13px; line-height: 1.4; color: #3A4652; margin-bottom: 3px; }
+.pl-code { font-family: monospace; font-size: 11.5px; color: #6B7684; }
+.pl-arrow { display: flex; flex-direction: column; justify-content: center;
+            align-items: center; text-align: center; padding: 0 6px; }
+.pl-arrow span { font-size: 12px; color: #3A4652; font-weight: 600; line-height: 1.3; }
+.pl-line { font-size: 26px; color: #8A94A0; line-height: 1; }
+.pl-feeds { display: flex; justify-content: space-between; padding: 4px 8px 0;
+            font-size: 12px; color: #3A4652; font-weight: 600; }
+</style>
+"""
+        f"<div class='pl-wrap'><div class='pl-grid' style='grid-template-columns:{columns}'>"
+        + "".join(cells)
+        + "</div></div>",
+        unsafe_allow_html=True,
+    )
+
+
+with st.container(border=True):
+    st.markdown("#### How the pipeline works")
+    st.caption("Scroll sideways to see all steps. Arrows show how much data passes to the next step.")
+    render_pipeline()
 
 # ── Data loaders ───────────────────────────────────────────────────────────────
 @st.cache_data
@@ -319,7 +421,7 @@ with section_data:
     with st.container(border=True):
         st.markdown("#### Chunks per sector")
         st.caption(
-            "Number of text chunks per GICS sector. Source: `step3_corpus_with_bert_topics.csv`, "
+            "Number of text chunks per GICS sector. Source: `data/processed/step3_corpus_with_bert_topics.csv`, "
             "chunk counts grouped by sector."
         )
         sector_counts = corpus_df["sector"].value_counts().reset_index()
@@ -335,7 +437,7 @@ with section_data:
     with st.container(border=True):
         st.markdown("#### Chunks per year")
         st.caption(
-            "Number of chunks per filing year. Source: `step3_corpus_with_bert_topics.csv`, "
+            "Number of chunks per filing year. Source: `data/processed/step3_corpus_with_bert_topics.csv`, "
             "chunk counts grouped by year."
         )
         year_counts = corpus_df["year"].value_counts().sort_index().reset_index()
@@ -351,7 +453,7 @@ with section_data:
         st.markdown("#### Company coverage")
         st.caption(
             "Every company included in the corpus, its sector, filing year range, and number "
-            "of 10-K filings processed. Source: `selected_companies.csv`."
+            "of 10-K filings processed. Source: `data/step1_selected_companies.csv`."
         )
         companies_df = load_selected_companies()
 
@@ -598,7 +700,7 @@ with section_model:
             st.markdown("#### Topics over time")
             st.caption(
                 "Chunk frequency per topic, per year, across the full corpus. "
-                "Source: `outputs/topics_over_time.csv`."
+                "Source: `outputs/step3_topics_over_time.csv`."
             )
 
             all_topic_labels = sorted(tot_df["topic_label"].unique().tolist())
@@ -656,7 +758,7 @@ with section_model:
             st.markdown("#### Sample chunks per topic")
             st.caption(
                 "Select a topic to read a sample of real text chunks the model assigned to it. "
-                "Source: `step3_corpus_with_bert_topics.csv`, filtered to the selected topic."
+                "Source: `data/processed/step3_corpus_with_bert_topics.csv`, filtered to the selected topic."
             )
 
             picker_df = eval_df[["topic_id", "topic_label", "n_eval_chunks"]].copy()
@@ -690,7 +792,7 @@ with section_model:
             st.markdown("#### Topic activity heatmap")
             st.caption(
                 "Chunk frequency per topic, per year, as a heatmap. Source: "
-                "`outputs/topics_over_time.csv`, pivoted into a topic by year matrix."
+                "`outputs/step3_topics_over_time.csv`, pivoted into a topic by year matrix."
             )
             heatmap_data = tot_df.pivot_table(
                 index="topic_label", columns="year", values="frequency", fill_value=0
@@ -716,7 +818,7 @@ with section_model:
                 "similar language. Use the dropdown inside the map to highlight a specific "
                 "topic, or the reference table to look up a label by topic number. Generated "
                 "by BERTopic's built-in visualization function; labels come from "
-                "`outputs/evaluation_results.csv`."
+                "`outputs/step4_evaluation_results.csv`."
             )
 
             if not DISTANCE_MAP_PATH.exists():
@@ -793,7 +895,7 @@ with section_eval:
     with st.container(border=True):
         st.markdown("#### Per-topic metrics")
         st.caption(
-            "Computed in `evaluate.py` using the `bert-score` library (Zhang et al., 2020), "
+            "Computed in `src/step4_evaluate.py` using the `bert-score` library (Zhang et al., 2020), "
             "comparing each topic's keywords against its matched manual label's keyword "
             "dictionary text. Topics without manually labeled chunks show no BERTScore, a "
             "gap in evaluation-set coverage, not an error."
@@ -818,8 +920,8 @@ with section_eval:
             "Compares, chunk by chunk, the category a human assigned against the topic the "
             f"model predicted. Two different taxonomies ({n_model_topics} model topics vs. "
             f"{n_categories} manual categories), so this shows alignment patterns rather than "
-            "exact matches. Source: `outputs/evaluation_set.csv` joined with "
-            "`outputs/evaluation_results.csv`."
+            "exact matches. Source: `outputs/step4_evaluation_set.csv` joined with "
+            "`outputs/step4_evaluation_results.csv`."
         )
 
         eval_set_df["model_topic_label"] = eval_set_df["predicted_topic_id"].map(id_to_label)
