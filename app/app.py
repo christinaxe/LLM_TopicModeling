@@ -319,7 +319,7 @@ with section_data:
     with st.container(border=True):
         st.markdown("#### Chunks per sector")
         st.caption(
-            "Number of text chunks per GICS sector. Source: `corpus_with_ai_topics.csv`, "
+            "Number of text chunks per GICS sector. Source: `step3_corpus_with_bert_topics.csv`, "
             "chunk counts grouped by sector."
         )
         sector_counts = corpus_df["sector"].value_counts().reset_index()
@@ -335,7 +335,7 @@ with section_data:
     with st.container(border=True):
         st.markdown("#### Chunks per year")
         st.caption(
-            "Number of chunks per filing year. Source: `corpus_with_ai_topics.csv`, "
+            "Number of chunks per filing year. Source: `step3_corpus_with_bert_topics.csv`, "
             "chunk counts grouped by year."
         )
         year_counts = corpus_df["year"].value_counts().sort_index().reset_index()
@@ -656,7 +656,7 @@ with section_model:
             st.markdown("#### Sample chunks per topic")
             st.caption(
                 "Select a topic to read a sample of real text chunks the model assigned to it. "
-                "Source: `corpus_with_ai_topics.csv`, filtered to the selected topic."
+                "Source: `step3_corpus_with_bert_topics.csv`, filtered to the selected topic."
             )
 
             picker_df = eval_df[["topic_id", "topic_label", "n_eval_chunks"]].copy()
