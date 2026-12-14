@@ -7,11 +7,13 @@ University group project (5 people) · NLP Lab, HWR Berlin (*Topic Modelling for
 ![BERTopic](https://img.shields.io/badge/BERTopic-0.17-1F3A5F)
 ![Data](https://img.shields.io/badge/Data-SEC_EDGAR-2E6F7E)
 
-[![Dashboard: topics over time](docs/images/dashboard_trends.png)](https://llm-topic-modeling.streamlit.app)
+[![Dashboard: topics over time](docs/images/dashboard_trends.png)](https://llm-topic-modeling.onrender.com)
 
-*Topics over time in the [live dashboard](https://llm-topic-modeling.streamlit.app): absolute chunk counts per topic and year. The total number of chunks per year grows from 567 (2010) to 1,388 (2025).*
+*Topics over time in the [live dashboard](https://llm-topic-modeling.onrender.com): absolute chunk counts per topic and year. The total number of chunks per year grows from 567 (2010) to 1,388 (2025).*
 
-### ▶ [Explore the interactive dashboard →](https://llm-topic-modeling.streamlit.app)
+### ▶ [Explore the interactive dashboard →](https://llm-topic-modeling.onrender.com)
+
+*Hosted on Render's free tier: the first load after a period of inactivity can take up to a minute.*
 
 ---
 
@@ -26,7 +28,7 @@ University group project (5 people) · NLP Lab, HWR Berlin (*Topic Modelling for
 | **Keyword dictionary** | 14 risk categories, 358 phrases from 5 academic papers |
 | **Model** | BERTopic + dynamic topic modelling, tuned over 36 configurations → **29 topics** (29.4% of chunks unassigned) |
 | **Evaluation** | 150 hand-labelled chunks · mean BERTScore F1 **0.792** |
-| **Interface** | [Streamlit dashboard](https://llm-topic-modeling.streamlit.app) with four tabs, deployed on Streamlit Community Cloud |
+| **Interface** | [Streamlit dashboard](https://llm-topic-modeling.onrender.com) with four tabs, deployed on Render |
 | **Tech stack** | Python · pandas · sentence-transformers · UMAP · HDBSCAN · BERTopic · bert-score · Streamlit · Plotly |
 
 ## The problem
@@ -136,7 +138,7 @@ HDBSCAN does not need the number of topics in advance, so the categories can eme
 
 ## Dashboard
 
-The [Streamlit dashboard](https://llm-topic-modeling.streamlit.app) ([`app/app.py`](app/app.py)) follows the pipeline, one tab per stage:
+The [Streamlit dashboard](https://llm-topic-modeling.onrender.com) ([`app/app.py`](app/app.py)) follows the pipeline, one tab per stage:
 
 | Tab | What it shows |
 |---|---|
@@ -166,6 +168,8 @@ The repository includes all intermediate data (~400 MB), which is why the dashbo
 pip install -r app/requirements.txt
 streamlit run app/app.py
 ```
+
+The hosted version is deployed on Render; the service is configured in [`render.yaml`](render.yaml).
 
 **Full pipeline** (requires Python ≥ 3.11 because of pandas 3; run all commands from the repository root):
 

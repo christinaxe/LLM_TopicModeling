@@ -1,0 +1,16 @@
+# Render Blueprint for the Streamlit dashboard (app/app.py).
+# Only the dashboard's light dependencies are installed; the dashboard reads
+# the precomputed outputs committed to this repository.
+services:
+  - type: web
+    name: llm-topic-modeling
+    runtime: python
+    plan: free
+    branch: main
+    autoDeploy: true
+    buildCommand: pip install -r app/requirements.txt
+    startCommand: streamlit run app/app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true
+    healthCheckPath: /_stcore/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.4
